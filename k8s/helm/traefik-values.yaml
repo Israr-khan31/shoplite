@@ -1,0 +1,18 @@
+# Traefik Helm values for ShopLite (local minikube)
+deployment:
+  replicas: 1
+service:
+  spec:
+    type: NodePort
+ports:
+  web:
+    nodePort: 30081
+  websecure:
+    nodePort: 30443
+resources:
+  requests:
+    cpu: 100m
+    memory: 64Mi
+  limits:
+    cpu: 300m
+    memory: 128Mi
