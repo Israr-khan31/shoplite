@@ -1,0 +1,3 @@
+# MetalLB Helm values: plain L2 mode, no frr-k8s (BGP) parts
+frrk8s:
+  enabled: false
