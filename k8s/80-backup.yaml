@@ -1,0 +1,87 @@
+# Separate 1 Gi volume for database backups (not the Postgres data volume).
+# minikube's default storage is local to one node, so the backup Job is pinned
+# to the same node as Postgres (see the CronJob below).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-backups
+  namespace: shoplite
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+  namespace: shoplite
+spec:
+  schedule: "0 2 * * *"
+  timeZone: Asia/Karachi
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app: db-backup
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: shoplite-m03
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+          containers:
+            - name: pg-dump
+              image: postgres:17-alpine
+              env:
+                - name: TZ
+                  value: PKT-5
+                - name: PGHOST
+                  value: postgres
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: shoplite-db
+                      key: DB_USER
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: shoplite-db
+                      key: DB_PASSWORD
+                - name: PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: shoplite-db
+                      key: POSTGRES_DB
+              command: ["sh", "-c"]
+              args:
+                - |
+                  set -eu
+                  f=/backups/shopdb-$(date +%Y-%m-%d-%H%M%S).sql
+                  pg_dump > "$f" || { rm -f "$f"; exit 1; }
+                  gzip "$f"
+                  ls -1t /backups/shopdb-*.sql.gz | tail -n +8 | xargs -r rm -f
+                  ls -l /backups
+              securityContext:
+                allowPrivilegeEscalation: false
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 250m
+                  memory: 128Mi
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: db-backups
